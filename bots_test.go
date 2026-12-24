@@ -92,7 +92,7 @@ func TestBotBookRoundtrip(t *testing.T) {
 }
 
 func TestConfirmFirstSendNonTTY(t *testing.T) {
-	// 测试进程 stdin 不是终端：未确认的 bot 应报错，已确认/--yes 放行
+	// test stdin is not a terminal: unconfirmed bots must error, confirmed/--yes pass
 	bot := botProfile{Name: "dot", Email: "d@dotmail.com", Kind: "dot"}
 	if err := confirmFirstSend(bot, false); err == nil {
 		t.Error("unconfirmed bot without --yes should error in non-TTY")

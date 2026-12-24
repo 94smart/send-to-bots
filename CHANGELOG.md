@@ -1,5 +1,8 @@
 # Changelog
 
+## v0.4.1 (2026-12-24)
+- Code comments translated to English.
+
 ## v0.4.0 (2026-12-24)
 - First open-source release. Legacy send-to-muse compatibility layer removed.
 

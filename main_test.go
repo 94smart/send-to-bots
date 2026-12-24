@@ -43,7 +43,7 @@ func TestMakeSubjectTopic(t *testing.T) {
 
 func TestDispatchDryRunTopic(t *testing.T) {
 	c := config{From: "me@example.com", To: "x@muse.ai", Host: "smtp.example.com", Port: "587", User: "me@example.com"}
-	// dry-run 只打印不发信；这里只验证不报错且主题生成正确
+	// dry-run only prints; here we just verify no error and correct subject generation
 	if err := dispatch(c, botProfile{Name: "muse", Email: c.To, Kind: "muse", Confirmed: true}, "", "想 5 个选题", "博客", true, true, botBook{}); err != nil {
 		t.Fatal(err)
 	}

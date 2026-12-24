@@ -1,8 +1,8 @@
-// send-to-bots — 从终端异步给有邮箱的 agent 派活（通过邮件）
+// send-to-bots — dispatch tasks to email-addressable agents from your terminal, via email
 //
-// 原理: Muse 有自己的邮箱（Muse Mail）。你从自己验证过的邮箱给它
-// 发邮件，它会把邮件当作你下达的任务执行，结果异步回复。这个工具只是
-// 把「发一封邮件」简化成一条终端命令，不需要导出任何登录 cookie。
+// How it works: Muse has its own email address (Muse Mail). Mail from your
+// verified address is treated as your instruction and executed asynchronously.
+// This tool turns "send an email" into one terminal command; no login cookies are exported.
 package main
 
 import (
@@ -23,7 +23,7 @@ import (
 	"unicode/utf8"
 )
 
-const version = "0.4.0"
+const version = "0.4.1"
 const keychainService = "send-to-bots"
 
 type config struct {
@@ -135,7 +135,7 @@ func guessSMTPHost(email string) string {
 func guessSMTPPort(host string) string {
 	switch host {
 	case "smtp.qq.com", "smtp.163.com", "smtp.126.com", "smtp.mail.yahoo.com":
-		return "465" // 这几家用 SSL 直连最稳
+		return "465" // these providers are most reliable over direct SSL
 	default:
 		return "587"
 	}
@@ -247,7 +247,7 @@ func runSetup() (config, error) {
 		fmt.Fprintln(os.Stderr, "  read -s SEND_TO_BOTS_SMTP_PASSWORD; export SEND_TO_BOTS_SMTP_PASSWORD   # zsh / bash")
 	}
 
-	// 配置完顺手发一封测试，确认整条链路通
+	// after setup, offer a test dispatch to confirm the whole path works
 	test, err := p.ask(tr("现在发一封测试派活，确认 Muse 能收到吗？(Y/n)", "Send a test dispatch now to confirm Muse receives it? (Y/n)"), "Y")
 	if err == nil && !strings.EqualFold(test, "n") && !strings.EqualFold(test, "no") {
 		if err := dispatch(c, botProfile{Name: "muse", Email: c.To, Kind: "muse", Confirmed: true}, "", tr("测试派活：收到后请回复确认，并告诉我现在几点", "Test dispatch: please reply to confirm receipt, and tell me the current time"), "", false, true, loadBots()); err != nil {
@@ -274,10 +274,10 @@ func smtpPassword(c config) (string, error) {
 	return "", fmt.Errorf(tr("没有找到 SMTP 密码。运行 send-to-bots --setup 重新配置，或手动存入钥匙串:\n  security add-generic-password -U -a %q -s %s -w", "No SMTP password found. Run send-to-bots --setup, or store one manually:\n  security add-generic-password -U -a %q -s %s -w"), c.User, keychainService)
 }
 
-// encodeSubject 把主题编码成 RFC 2047 encoded-word，长主题按字符
-// 边界拆成多段折行，每段不超过 75 字符。
+// encodeSubject encodes the subject as RFC 2047 encoded-words, splitting
+// long subjects at character boundaries into folded lines of at most 75 chars.
 func encodeSubject(subject string) string {
-	const maxChunkBytes = 45 // base64 后 60 字符，加上 =?UTF-8?B??= 共 72
+	const maxChunkBytes = 45 // 60 chars after base64, 72 with the =?UTF-8?B??= wrapper
 	var words []string
 	rest := subject
 	for len(rest) > 0 {
@@ -298,13 +298,13 @@ func encodeSubject(subject string) string {
 	return strings.Join(words, "\r\n ")
 }
 
-// makeSubject 按 bot 类型生成最终邮件主题。没给主题时用正文第一行截断。
-// Muse: [派活] / [派活][主题]，方便路由到对应主题的旁聊。
-// dot: 普通主题，--topic 时只加 [主题]。其他: [派活] 前缀。
+// makeSubject builds the final subject per bot kind. Without an explicit
+// subject it truncates the body's first line. Muse: [派活] / [派活][topic]
+// so Muse can route it to the matching side chat. dot: plain subject,
 func makeSubject(kind, subject, body, topic string) string {
 	if subject == "" {
 		first := strings.SplitN(body, "\n", 2)[0]
-		// 路由行不是任务本身，截主题时跳过它
+		// the routing line is not the task itself; skip it when truncating
 		if topic != "" && strings.HasPrefix(first, "路由：") {
 			if rest := strings.SplitN(body, "\n\n", 2); len(rest) == 2 {
 				first = strings.SplitN(rest[1], "\n", 2)[0]
@@ -391,7 +391,7 @@ func sendMail(c config, password, email string) error {
 	defer client.Close()
 
 	if c.Port != "465" {
-		// 非 465 必须先 STARTTLS 加密再登录，拒绝明文发密码
+		// non-465 ports must upgrade via STARTTLS before login; never send the password in plaintext
 		if ok, _ := client.Extension("STARTTLS"); !ok {
 			return fmt.Errorf(tr("服务器 %s 不支持 STARTTLS，拒绝明文登录（密码会裸奔）。请改用 465 端口，或换支持 TLS 的 SMTP 服务器", "Server %s does not support STARTTLS; refusing plaintext login. Use port 465 or an SMTP server with TLS"), c.Host)
 		}
@@ -455,7 +455,7 @@ func dispatch(c config, bot botProfile, subject, body, topic string, dryRun, yes
 		return err
 	}
 	if c.Host == "smtp.gmail.com" {
-		// Gmail 应用专用密码显示时带空格，实际使用时要去掉
+		// Gmail app passwords are displayed with spaces; strip them before use
 		password = strings.Join(strings.Fields(password), "")
 	}
 	if err := sendMail(c, password, email); err != nil {
@@ -470,8 +470,8 @@ func dispatch(c config, bot botProfile, subject, body, topic string, dryRun, yes
 	return nil
 }
 
-// 五件套模板：大活派活时把五件事说清，尤其验收标准。
-// # 开头是说明，不会发出；空着的段落会被去掉；全部留空 = 取消。
+// Five-part template: spell out five things for big tasks, acceptance above all.
+// Lines starting with # are guidance and never sent; empty sections are stripped; all empty cancels.
 const taskTemplate = `# 五件套模板：填多少算多少，空着的段落会被去掉。
 # 结果=做完什么样，依据=看什么材料，边界=什么不要碰，
 # 交付=放哪/多长，验收=怎么算对。全部留空保存 = 取消，不发送。
@@ -496,8 +496,8 @@ Delivery:
 Acceptance:
 `
 
-// parseTemplate 把编辑后的模板整理成正文：去掉 # 说明行和空段落，
-// 保留段落标签和多行内容；标签外的自由文字原样保留在最前面。
+// parseTemplate turns the edited template into the body: drops # guidance
+// and empty sections, keeps labels and multi-line content; free text outside labels stays in front.
 func parseTemplate(text string) string {
 	type section struct {
 		label string
@@ -548,8 +548,8 @@ func parseTemplate(text string) string {
 	return strings.Join(parts, "\n")
 }
 
-// editTemplate 打开编辑器填五件套模板，返回整理后的正文。
-// prefill 非空时预填到「结果」段。
+// editTemplate opens the editor with the five-part template and returns the cleaned body.
+// A non-empty prefill goes into the Result section.
 func editTemplate(prefill string) (string, error) {
 	editor := os.Getenv("VISUAL")
 	if editor == "" {
@@ -704,7 +704,7 @@ func main() {
 }
 
 func run(args []string) error {
-	// --lang zh|en 可放在任意位置，先剥离
+	// --lang zh|en may appear anywhere; strip it first
 	for i := 0; i < len(args); i++ {
 		if args[i] == "--lang" && i+1 < len(args) {
 			uiLang = normalizeLang(args[i+1])
@@ -721,14 +721,14 @@ func run(args []string) error {
 	var dryRun, edit, yes bool
 	var bodyParts []string
 
-	// 第一个参数可以是 bot 名（或 bot 子命令）
+	// the first argument may be a bot name (or a bot subcommand)
 	if filepath.Base(os.Args[0]) == "send-to-bots" && len(args) > 0 {
 		switch args[0] {
 		case "list", "add", "remove", "rm", "default", "test":
 			return runBotCommand(args)
 		default:
-			// 第一个参数是地址簿里的 bot 名（或 muse）才当 bot 名，
-			// 否则是任务内容本身，派给默认 bot
+			// treat the first argument as a bot name only if it matches the address
+			// book (or muse); otherwise it is the task text for the default bot
 			if !strings.HasPrefix(args[0], "-") {
 				if _, ok := loadBots().find(args[0]); ok || args[0] == "muse" {
 					botName = args[0]
@@ -737,7 +737,7 @@ func run(args []string) error {
 			}
 		}
 	}
-	// bot 子命令：地址簿管理
+	// bot subcommands: address-book management
 	if len(args) > 0 && args[0] == "bot" {
 		return runBotCommand(args[1:])
 	}
@@ -756,7 +756,7 @@ func run(args []string) error {
 				c.From, c.To, c.Host, c.Port, c.User, configPath())
 			return nil
 		case "--install":
-			// --name 可能跟在后面，先扫一遍
+			// --name may follow; scan for it first
 			for j := i + 1; j < len(args); j++ {
 				if args[j] == "--name" && j+1 < len(args) {
 					installName = args[j+1]
@@ -827,7 +827,7 @@ func run(args []string) error {
 
 	c := loadConfig()
 	book := loadBots()
-	// 指定了非默认 bot 时，主配置只要有发件身份即可，不强制 Muse 地址
+	// with a non-default bot, the main config only needs a sender identity; no Muse address required
 	needMuseAddr := botName == "" || botName == "muse"
 	if c.From == "" || (needMuseAddr && c.To == "" && book.Default == "") {
 		if isTTY(os.Stdin) && isTTY(os.Stdout) {
@@ -838,7 +838,7 @@ func run(args []string) error {
 				return err
 			}
 			if len(bodyParts) == 0 && !edit && isTTY(os.Stdin) {
-				return nil // 配置流程里已经发过测试派活
+				return nil // setup already sent the test dispatch
 			}
 		} else {
 			return errors.New(tr("还没有配置收发邮箱。先在终端运行: send-to-bots --setup", "Not configured. Run send-to-bots --setup in a terminal first"))
@@ -847,7 +847,7 @@ func run(args []string) error {
 
 	body := strings.Join(bodyParts, " ")
 	if edit {
-		// --edit 打开编辑器填五件套模板；命令行给的一句话预填到「结果」
+		// --edit opens the five-part template; a command-line sentence prefills Result
 		var err error
 		if body, err = editTemplate(body); err != nil {
 			return err

@@ -1,20 +1,20 @@
 package main
 
-// bot 地址簿：给有邮箱的 agent 派活。
+// Bot address book: dispatch to email-addressable agents.
 //
-// 同样是「有邮箱」，各家接活方式不同，profile 里记下类型，
-// 发送时按类型生成主题，并在回执里写清唤醒/回复预期：
+// All of them have an address, but each takes tasks differently. The profile
+// records the kind; sending builds the subject per kind and states the wake/reply expectation:
 //
-//   muse   原生 @muse.ai，验证过的发件地址才算本人派活，主题带
-//          [派活][主题] 和路由行，Muse 路由到对应主题的旁聊。
-//   dot    OpenAI dot 的 @dotmail.com，只接拥有它的 ChatGPT 账号
-//          邮箱发来的指令，普通主题即可，邮件回复。
-//   grok   Grok Bot 的 @mail.grokbot.com，新邮件不会叫醒 Bot，
-//          靠预先建好的 routine 盯发件人触发，回复停在草稿等批准。
-//   duet   Claude Duet 没有原生地址，一般是 AgentMail 等第三方
-//          agent 邮箱；它几小时查一次，入站邮件按不可信输入处理，
-//          需先在 Duet 里立好「此地址来信是我的派活」的规矩。
-//   custom 其他任何能收邮件的 agent。
+//   muse   native @muse.ai; only the verified sender counts as the owner;
+//          subject carries [派活][topic] plus a routing line for side-chat routing.
+//   dot    OpenAI dot @dotmail.com; only takes instructions from the owning
+//          ChatGPT account email; plain subject, replies by email.
+//   grok   Grok Bot @mail.grokbot.com; new mail does not wake the Bot;
+//          a pre-built routine watching the sender triggers it; replies wait as drafts.
+//   duet   Claude Duet has no native address, usually a third-party agent
+//          mailbox such as AgentMail; checks every few hours, inbound mail is
+//          untrusted input, so set a standing rule in Duet first.
+//   custom any other agent that can receive mail.
 
 import (
 	"bufio"
@@ -31,7 +31,7 @@ type botProfile struct {
 	Name      string `json:"name"`
 	Email     string `json:"email"`
 	Kind      string `json:"kind"`
-	From      string `json:"from,omitempty"` // 该 bot 要求的发件身份，空=用主配置
+	From      string `json:"from,omitempty"` // sender identity this bot requires; empty = main config
 	Confirmed bool   `json:"confirmed,omitempty"`
 }
 
@@ -91,7 +91,7 @@ func validKind(kind string) bool {
 	return false
 }
 
-// wakeNote 是回执里给人看的预期：这个 bot 怎么被叫醒、怎么回复。
+// wakeNote is the human-facing expectation in the receipt: how this bot wakes and replies.
 func (bot botProfile) wakeNote() string {
 	switch bot.Kind {
 	case "muse":
@@ -107,8 +107,8 @@ func (bot botProfile) wakeNote() string {
 	}
 }
 
-// resolveBot 按名字找 bot。空名字用默认 bot；地址簿里没有默认时
-// 用主配置的 Muse 地址（v0.2 旧行为）。
+// resolveBot finds a bot by name. Empty name uses the default bot; with no
+// default in the book it falls back to the main config's Muse address.
 func resolveBot(c config, book botBook, name string) (botProfile, error) {
 	if name == "" {
 		name = book.Default
@@ -131,9 +131,9 @@ func resolveBot(c config, book botBook, name string) (botProfile, error) {
 	return bot, nil
 }
 
-// configForBot 算出给这个 bot 发信实际用的配置：收件人换成 bot 地址；
-// profile 指定了发件身份且和主配置不同时，SMTP 按该身份重新猜，
-// 密码按该账号查钥匙串（服务名不变，账号不同）。
+// configForBot computes the effective config for sending to this bot: recipient
+// becomes the bot address; if the profile names a different sender identity,
+// SMTP is re-guessed for it and the Keychain password is looked up by that account.
 func configForBot(c config, bot botProfile) config {
 	c.To = bot.Email
 	if bot.From != "" && bot.From != c.From {
@@ -156,7 +156,7 @@ func (b *botBook) upsert(bot botProfile) {
 	sort.Slice(b.Bots, func(i, j int) bool { return b.Bots[i].Name < b.Bots[j].Name })
 }
 
-// confirmFirstSend 首次给新 bot 真发前确认一次，防地址簿写错派错人。
+// confirmFirstSend asks once before the first real send to a new bot, guarding against a typo'd address.
 func confirmFirstSend(bot botProfile, yes bool) error {
 	if bot.Confirmed || yes {
 		return nil
@@ -180,14 +180,14 @@ func markConfirmed(book botBook, bot botProfile) {
 		return
 	}
 	if _, ok := book.find(bot.Name); !ok {
-		return // 隐含的 muse bot 不入簿
+		return // the implicit muse bot is not stored in the book
 	}
 	bot.Confirmed = true
 	book.upsert(bot)
 	_ = book.save()
 }
 
-// runBotCommand 处理 bot 子命令：list / add / remove / default / test。
+// runBotCommand handles bot subcommands: list / add / remove / default / test.
 func runBotCommand(args []string) error {
 	book := loadBots()
 	c := loadConfig()
@@ -355,7 +355,7 @@ func botAdd(book botBook, args []string) error {
 	if from != "" && !validEmail(from) {
 		return fmt.Errorf(tr("--from 这看起来不是邮箱地址: %s", "--from does not look like an email address: %s"), from)
 	}
-	// 同名覆盖时保留已确认状态（地址没变才保留）
+	// overwriting the same name keeps confirmed status only if the address is unchanged
 	confirmed := false
 	if old, ok := book.find(name); ok && old.Email == email {
 		confirmed = old.Confirmed

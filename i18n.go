@@ -5,8 +5,8 @@ import (
 	"strings"
 )
 
-// 界面语言: --lang zh|en 优先，其次 SEND_TO_BOTS_LANG，
-// 再看 LC_ALL/LANG（zh 开头中文，其余英文；都没设默认中文）。
+// Interface language: --lang zh|en first, then SEND_TO_BOTS_LANG,
+// then LC_ALL/LANG (zh prefix = Chinese, otherwise English; unset defaults to Chinese).
 var uiLang = detectLang()
 
 func detectLang() string {
@@ -31,7 +31,7 @@ func normalizeLang(v string) string {
 	return "zh"
 }
 
-// tr 按界面语言二选一。
+// tr picks by interface language.
 func tr(zh, en string) string {
 	if uiLang == "en" {
 		return en
