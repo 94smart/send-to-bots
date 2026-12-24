@@ -1,0 +1,30 @@
+name: Release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Build macOS archives
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          for arch in arm64 amd64; do
+            mkdir -p "dist/$arch"
+            GOOS=darwin GOARCH=$arch go build -trimpath -ldflags="-s -w" -o "dist/$arch/send-to-bots" .
+            cp README.md README.en.md LICENSE "dist/$arch/" 2>/dev/null || cp README.md README.en.md "dist/$arch/"
+            tar -czf "send-to-bots-v${version}-macos-${arch}.tar.gz" -C "dist/$arch" .
+          done
+          sha256sum send-to-bots-v*-macos-*.tar.gz > SHA256SUMS.txt
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            send-to-bots-v*-macos-*.tar.gz
+            SHA256SUMS.txt
+          generate_release_notes: true
